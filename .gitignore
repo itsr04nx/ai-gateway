@@ -1,0 +1,13 @@
+.env
+.env.*
+data/
+logs/
+*.log
+*.db
+*.sqlite*
+*.pem
+*.key
+*.bak*
+__pycache__/
+*.pyc
+
