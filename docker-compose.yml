@@ -1,0 +1,23 @@
+services:
+  ai-gateway:
+    build: .
+    container_name: ai-gateway
+    restart: unless-stopped
+    ports:
+      - 100.100.224.19:4000:4000
+      - 127.0.0.1:4000:4000
+    volumes:
+      - ./data:/data
+      - ./app:/app
+    env_file:
+      - .env
+    environment:
+      TZ: Asia/Kolkata
+      DB_PATH: /data/gateway.db
+    mem_limit: 256m
+    cpus: '1.0'
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: 3
