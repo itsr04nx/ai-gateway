@@ -482,6 +482,31 @@
       }
       .rui-badge { border-width: 2px; }
     }
+  
+    .adp-kpis { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:10px; margin-bottom:14px; }
+    .adp-kpi { background:var(--rui-surface-2, var(--rui-surface)); border:1px solid var(--rui-border); border-radius:10px; padding:11px 13px; }
+    .adp-kpi-l { font-size:11px; color:var(--rui-text-muted); text-transform:uppercase; letter-spacing:0.04em; }
+    .adp-kpi-v { font-size:20px; font-weight:700; margin-top:3px; color:var(--rui-text); }
+    .adp-hm { display:grid; grid-template-columns:repeat(24,minmax(0,1fr)); gap:2px; margin-top:6px; }
+    .adp-cell { height:16px; border-radius:3px; font-size:0; background:rgba(128,128,128,0.14); position:relative; }
+    .adp-cell.now { outline:2px solid var(--rui-accent, #3b82f6); outline-offset:1px; z-index:2; }
+    .adp-cell.ok-hi { background:#22c55e; }
+    .adp-cell.ok-mid { background:#f59e0b; }
+    .adp-cell.ok-lo { background:#ef4444; }
+    .adp-prov-card { border:1px solid var(--rui-border); border-radius:10px; padding:12px 14px; margin-bottom:10px; background:var(--rui-surface); }
+    .adp-badge { font-size:10.5px; padding:2px 7px; border-radius:999px; font-weight:600; border:1px solid var(--rui-border); color:var(--rui-text-muted); }
+    .adp-badge.live { background:rgba(34,197,94,0.14); color:#16a34a; border-color:rgba(34,197,94,0.3); }
+    .adp-badge.cool { background:rgba(245,158,11,0.14); color:#d97706; border-color:rgba(245,158,11,0.3); }
+    .adp-badge.up { background:rgba(34,197,94,0.14); color:#16a34a; }
+    .adp-badge.down { background:rgba(239,68,68,0.14); color:#dc2626; }
+    
+  
+    .ml-bar-row { display:flex; align-items:center; gap:8px; margin-bottom:6px; font-size:11.5px; }
+    .ml-bar-lbl { width:115px; font-family:monospace; color:var(--rui-text-muted); flex-shrink:0; }
+    .ml-bar-track { flex:1; height:9px; border-radius:999px; background:rgba(128,128,128,0.16); overflow:hidden; }
+    .ml-bar-fill { height:100%; border-radius:999px; background:linear-gradient(90deg,#3b82f6,#8b5cf6); }
+    .ml-bar-val { width:44px; text-align:right; font-family:monospace; font-size:11px; color:var(--rui-text); }
+    
   </style>
 </head>
 <body>
@@ -530,6 +555,7 @@
         <div class="rui-sidebar-title">Control Plane</div>
         <button class="rui-nav-item active" onclick="showTab('overview', this)">Overview &amp; Agents</button>
         <button class="rui-nav-item" onclick="showTab('models', this)">Models &amp; Failover</button>
+        <button class="rui-nav-item" onclick="showTab('adaptive', this)">&#9889; Adaptive Engine</button>
         <button class="rui-nav-item" onclick="showTab('logs', this)">Logs &amp; Errors</button>
         <button class="rui-nav-item" onclick="showTab('keys', this)">Virtual Keys &amp; Setup</button>
         <div class="rui-sidebar-title" style="margin-top:18px">Quick Links</div>
@@ -573,6 +599,71 @@
                 <table class="rui-table" id="tbl-callers"></table>
               </div>
             </div>
+          </div>
+        </section>
+
+        <section id="tab-adaptive" style="display:none">
+          <div class="rui-card" style="margin-bottom:14px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">&#129504; ML &amp; RL Routing Brain (Random Forest + Contextual Bandit)</h2>
+                <p class="rui-card-subtitle">Online Thompson Sampling updates after every request · Random Forest auto-retrains every 250 requests or 30 min (strict 80/20 temporal holdout)</p>
+              </div>
+              <button class="rui-btn rui-btn-primary" id="ml-train-btn" onclick="trainMlNow()">Train ML + RL Now</button>
+            </div>
+            <div id="ml-kpis" class="adp-kpis"></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:10px">
+              <div>
+                <div style="font-size:12px;font-weight:700;margin-bottom:8px;opacity:.85">Feature Importances (Random Forest)</div>
+                <div id="ml-feat-imp"></div>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:700;margin-bottom:8px;opacity:.85">Recent Training Runs (Self-Improvement Log)</div>
+                <div style="overflow-x:auto"><table class="rui-table" id="ml-runs-tbl"></table></div>
+              </div>
+            </div>
+            <div style="margin-top:14px">
+              <div style="font-size:12px;font-weight:700;margin-bottom:6px;opacity:.85">Top Contextual RL Bandit Arms (Hour Window &times; Prompt Size)</div>
+              <div style="overflow-x:auto"><table class="rui-table" id="ml-arms-tbl"></table></div>
+            </div>
+          </div>
+
+          <div class="rui-card" style="margin-bottom:14px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Self-Adaptive Free-Tier Engine</h2>
+                <p class="rui-card-subtitle">Learns hourly UTC reliability, quota reset windows, outage durations &amp; auto-ranks priorities every 10 min</p>
+              </div>
+              <button class="rui-btn rui-btn-primary" id="adp-run-btn" onclick="runAdaptiveNow()">Re-Learn &amp; Re-Rank Now</button>
+            </div>
+            <div id="adp-kpis" class="adp-kpis"></div>
+            <div id="adp-providers"></div>
+          </div>
+
+          <div class="rui-card" style="margin-bottom:14px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Auto-Ranked Model Priorities</h2>
+                <p class="rui-card-subtitle">Live composite rank across recent reliability, current UTC hour curve &amp; latency (manual locks preserved)</p>
+              </div>
+              <select class="rui-select" id="adp-tier-sel" onchange="renderAdaptive()" style="width:160px">
+                <option value="firm/auto">firm/auto</option>
+                <option value="firm/fast">firm/fast</option>
+                <option value="firm/coding">firm/coding</option>
+                <option value="firm/reasoning">firm/reasoning</option>
+              </select>
+            </div>
+            <div style="overflow-x:auto"><table class="rui-table" id="adp-tier-tbl"></table></div>
+          </div>
+
+          <div class="rui-card">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Adaptive Audit Trail</h2>
+                <p class="rui-card-subtitle">Auto-priority changes, canary recoveries &amp; reset detections</p>
+              </div>
+            </div>
+            <div style="overflow-x:auto"><table class="rui-table" id="adp-events-tbl"></table></div>
           </div>
         </section>
 
@@ -904,7 +995,7 @@
     }
 
     function showTab(name, btn) {
-      ['overview', 'models', 'logs', 'keys'].forEach(t => {
+      ['overview', 'adaptive', 'models', 'logs', 'keys'].forEach(t => {
         document.getElementById('tab-' + t).style.display = (t === name) ? '' : 'none';
       });
       document.querySelectorAll('.rui-sidebar button.rui-nav-item').forEach(b => b.classList.remove('active'));
@@ -912,6 +1003,7 @@
       if (name === 'models' && state.models.length) renderModels();
       if (name === 'logs' && state.logs.length) renderLogs();
       if (name === 'keys' && state.keys.length) renderKeys();
+      if (name === 'adaptive') { loadAdaptive(); loadMlStatus(); }
     }
 
     function setModelView(v) {
@@ -1579,7 +1671,8 @@
       RunUI.toast('Probing all enabled free models...');
       await fetch('/api/probe', { method: 'POST', body: '{}' });
       RunUI.toast('Probe complete');
-      refreshAll();
+  
+    refreshAll();
     }
     async function toggleModel(id, fromModal) {
       await fetch(`/api/models/${id}/toggle`, { method: 'POST' });
@@ -1630,6 +1723,168 @@
       document.getElementById('nk-owner').value = '';
       RunUI.toast('Virtual API key created');
       refreshAll();
+    }
+
+    let _adpData = null;
+    function fmtDur(s) {
+      s = Math.max(0, Math.round(s || 0));
+      if (!s) return '—';
+      if (s < 60) return s + 's';
+      if (s < 3600) return Math.round(s / 60) + 'm';
+      return (s / 3600).toFixed(1) + 'h';
+    }
+
+    let _mlData = null;
+    async function loadMlStatus() {
+      try {
+        const r = await fetch('/api/ml/status', { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        _mlData = await r.json();
+        renderMl();
+      } catch (e) {
+        const k = document.getElementById('ml-kpis');
+        if (k) k.innerHTML = `<div class="adp-kpi" style="grid-column:1/-1;color:#ef4444">ML status error: ${e.message || e}</div>`;
+      }
+    }
+    async function trainMlNow() {
+      const btn = document.getElementById('ml-train-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Training RF + RL…'; }
+      try {
+        const r = await fetch('/api/ml/train', { method: 'POST', credentials: 'same-origin' });
+        const j = await r.json();
+        _mlData = j.status;
+        renderMl();
+        const m = (j.rf && j.rf.metrics) || {};
+        if (window.RunUI) RunUI.toast(`RF v${j.rf.version || '?'} trained · Acc ${Math.round((m.accuracy||0)*100)}% · AUC ${(m.auc_roc||0).toFixed(3)}`);
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Train ML + RL Now'; }
+      }
+    }
+    function renderMl() {
+      if (!_mlData) return;
+      const rf = _mlData.rf || {};
+      const m = rf.metrics || {};
+      document.getElementById('ml-kpis').innerHTML = [
+        ['Model Version', rf.version ? 'v' + rf.version : '—'],
+        ['Holdout Accuracy', m.accuracy != null ? (m.accuracy * 100).toFixed(1) + '%' : '—'],
+        ['Holdout AUC-ROC', m.auc_roc != null ? Number(m.auc_roc).toFixed(3) : '—'],
+        ['Brier Score', m.brier != null ? Number(m.brier).toFixed(3) : '—'],
+        ['RF Trees / Depth', `${rf.n_trees || 0} / ${m.max_depth || 5}`],
+        ['RL Bandit Arms', rf.rl_arms_cached || 0],
+        ['Pending Samples', rf.new_samples_pending || 0],
+      ].map(([l, v]) => `<div class="adp-kpi"><div class="adp-kpi-l">${l}</div><div class="adp-kpi-v">${v}</div></div>`).join('');
+
+      const fi = Object.entries(rf.feat_imp || {}).sort((a, b) => b[1] - a[1]);
+      const fiMax = fi.length ? Math.max(0.01, fi[0][1]) : 1;
+      document.getElementById('ml-feat-imp').innerHTML = fi.length ? fi.map(([k, v]) =>
+        `<div class="ml-bar-row"><span class="ml-bar-lbl">${k}</span><div class="ml-bar-track"><div class="ml-bar-fill" style="width:${Math.round((v / fiMax) * 100)}%"></div></div><span class="ml-bar-val">${(v * 100).toFixed(1)}%</span></div>`
+      ).join('') : '<div style="font-size:12px;opacity:.6">Not trained yet.</div>';
+
+      const runs = _mlData.runs || [];
+      document.getElementById('ml-runs-tbl').innerHTML =
+        '<thead><tr><th>Ver</th><th>Samples</th><th>Acc</th><th>AUC</th><th>Brier</th><th>Time</th></tr></thead><tbody>' +
+        runs.map(x => `<tr><td>v${x.version}</td><td>${x.train_samples}/${x.test_samples}</td><td>${(x.accuracy*100).toFixed(1)}%</td><td>${x.auc_roc.toFixed(3)}</td><td>${x.brier.toFixed(3)}</td><td>${x.duration_ms}ms</td></tr>`).join('') +
+        '</tbody>';
+
+      const arms = _mlData.top_rl_arms || [];
+      document.getElementById('ml-arms-tbl').innerHTML =
+        '<thead><tr><th>Provider / Model</th><th>Context</th><th>&alpha; / &beta;</th><th>Pulls</th><th>Avg Reward</th><th>RF P(200)</th></tr></thead><tbody>' +
+        arms.map(a => `<tr><td class="mono" style="font-size:11.5px">${a.provider_id} / ${a.model_id}</td><td><span class="adp-badge">${a.context_key}</span></td><td class="mono" style="font-size:11.5px">${a.alpha} / ${a.beta}</td><td>${a.pulls}</td><td><strong>${(a.avg_reward*100).toFixed(1)}%</strong></td><td>${(a.rf_prob*100).toFixed(1)}%</td></tr>`).join('') +
+        '</tbody>';
+    }
+
+    async function loadAdaptive() {
+      try {
+        const r = await fetch('/api/adaptive/status', { credentials: 'same-origin' });
+        if (!r.ok) throw new Error('HTTP ' + r.status);
+        _adpData = await r.json();
+        renderAdaptive();
+      } catch (e) { console.error(e); const k = document.getElementById('adp-kpis'); if (k) k.innerHTML = `<div class="adp-kpi" style="grid-column:1/-1;color:#ef4444">Failed to load adaptive status: ${e.message || e}</div>`; }
+    }
+    async function runAdaptiveNow() {
+      const btn = document.getElementById('adp-run-btn');
+      if (btn) { btn.disabled = true; btn.textContent = 'Learning…'; }
+      try {
+        const r = await fetch('/api/adaptive/run', { method: 'POST' });
+        const j = await r.json();
+        _adpData = j.status;
+        renderAdaptive();
+        if (window.RunUI) RunUI.toast(`Scanned ${j.result.logs_scanned} logs · ${j.result.adjustments} priorities adjusted`);
+        refreshAll();
+      } finally {
+        if (btn) { btn.disabled = false; btn.textContent = 'Re-Learn & Re-Rank Now'; }
+      }
+    }
+    async function triggerCanary(pid) {
+      const r = await fetch('/api/adaptive/canary/' + encodeURIComponent(pid), { method: 'POST' });
+      const j = await r.json();
+      if (window.RunUI) RunUI.toast(j.recovered ? `${pid} RECOVERED (${j.latency_ms}ms)` : `${pid} still failing (HTTP ${j.status || 'err'})`);
+      loadAdaptive();
+      refreshAll();
+    }
+    function renderAdaptive() {
+      if (!_adpData) return;
+      const s = _adpData.summary || {};
+      const nowHr = s.hour_utc || 0;
+      document.getElementById('adp-kpis').innerHTML = [
+        ['UTC Hour', String(nowHr).padStart(2, '0') + ':00'],
+        ['Logs Learned (14d)', (s.logs_scanned || 0).toLocaleString()],
+        ['Auto-Adjustments', s.adjustments_last || 0],
+        ['Free Models Ready', `${s.available_free_models || 0} / ${(s.available_free_models || 0) + (s.cooling_free_models || 0)}`],
+        ['Providers Live', `${s.providers_available || 0} / ${s.providers_total || 0}`],
+      ].map(([l, v]) => `<div class="adp-kpi"><div class="adp-kpi-l">${l}</div><div class="adp-kpi-v">${v}</div></div>`).join('');
+
+      document.getElementById('adp-providers').innerHTML = (_adpData.providers || []).map(p => {
+        const live = p.available_now > 0;
+        const cells = (p.hourly_rates || Array(24).fill(null)).map((v, hr) => {
+          const cls = v == null ? '' : (v >= 75 ? 'ok-hi' : (v >= 40 ? 'ok-mid' : 'ok-lo'));
+          const tip = `UTC ${String(hr).padStart(2,'0')}:00 — ${v == null ? 'no data' : v + '% ok'}`;
+          return `<div class="adp-cell ${cls} ${hr === nowHr ? 'now' : ''}" title="${tip}"></div>`;
+        }).join('');
+        const resetLbl = p.learned_reset_utc_hour != null ? `resets ~${String(p.learned_reset_utc_hour).padStart(2,'0')}:00 UTC` : p.reset_type;
+        const canaryBtn = p.cooldown_remaining_sec > 0 ? `<button class="rui-btn rui-btn-sm" onclick="triggerCanary('${p.provider_id}')">Canary Probe</button>` : '';
+        return `<div class="adp-prov-card">
+          <div style="display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap">
+            <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap">
+              <strong>${p.provider_id}</strong>
+              <span class="adp-badge ${live ? 'live' : 'cool'}">${live ? `${p.available_now} live` : `cooling ${fmtDur(p.cooldown_remaining_sec)}`}</span>
+              <span class="adp-badge">${resetLbl}</span>
+              ${p.median_outage_sec ? `<span class="adp-badge">median outage ${fmtDur(p.median_outage_sec)} (n=${p.outage_samples})</span>` : ''}
+            </div>
+            <div>${canaryBtn}</div>
+          </div>
+          <div class="adp-hm">${cells}</div>
+        </div>`;
+      }).join('');
+
+      const tier = document.getElementById('adp-tier-sel').value;
+      const rows = (_adpData.tiers || {})[tier] || [];
+      document.getElementById('adp-tier-tbl').innerHTML =
+        `<thead><tr><th>Provider / Model</th><th>Priority</th><th>24h OK</th><th>UTC ${String(nowHr).padStart(2,'0')}h OK</th><th>Avg Latency</th><th>State</th><th>Reason</th></tr></thead><tbody>` +
+        rows.map(m => {
+          const delta = m.priority - m.base_priority;
+          const dBadge = delta === 0 ? '' : `<span class="adp-badge ${delta < 0 ? 'up' : 'down'}">${delta < 0 ? '▲' : '▼'}${Math.abs(delta)}</span>`;
+          return `<tr>
+            <td class="mono" style="font-size:12px">${m.provider_id} / ${m.model_id}</td>
+            <td><strong>${m.priority}</strong> <span style="opacity:.55;font-size:11px">(base ${m.base_priority})</span> ${dBadge}${m.manual_override ? ' 🔒' : ''}</td>
+            <td>${m.recent_ok_pct}%</td>
+            <td>${m.hour_ok_pct}%</td>
+            <td>${Math.round(m.avg_latency_ms)} ms</td>
+            <td><span class="adp-badge ${m.cooling ? 'cool' : 'live'}">${m.cooling ? 'cooling' : 'ready'}</span></td>
+            <td style="font-size:11.5px;opacity:.8">${m.reason}</td>
+          </tr>`;
+        }).join('') + '</tbody>';
+
+      const evs = _adpData.events || [];
+      document.getElementById('adp-events-tbl').innerHTML =
+        `<thead><tr><th>Time</th><th>Event</th><th>Provider / Model</th><th>Change</th><th>Reason</th></tr></thead><tbody>` +
+        evs.slice(0, 30).map(e => `<tr>
+          <td style="font-size:11.5px;white-space:nowrap">${new Date(e.ts * 1000).toLocaleTimeString()}</td>
+          <td><span class="adp-badge ${e.event_type === 'canary_recovered' ? 'live' : ''}">${e.event_type}</span></td>
+          <td class="mono" style="font-size:11.5px">${e.provider_id}${e.model_id ? ' / ' + e.model_id : ''}</td>
+          <td class="mono" style="font-size:11.5px">${e.old_val} → ${e.new_val}</td>
+          <td style="font-size:11.5px;opacity:.8">${e.reason}</td>
+        </tr>`).join('') + '</tbody>';
     }
 
     refreshAll();
