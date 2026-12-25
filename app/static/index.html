@@ -66,6 +66,23 @@
       object-fit: contain;
       flex-shrink: 0;
     }
+    .gw-avatar {
+      width: 32px;
+      height: 32px;
+      border-radius: 9999px;
+      object-fit: cover;
+      flex-shrink: 0;
+      border: 1px solid var(--rui-border);
+      background: var(--rui-surface-subtle);
+    }
+    .gw-avatar-sm { width: 24px; height: 24px; }
+    .gw-avatar-xs { width: 20px; height: 20px; }
+    .gw-entity-cell {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      min-width: 0;
+    }
     .gw-truncate {
       max-width: 260px;
       overflow: hidden;
@@ -1231,7 +1248,7 @@
         (meta.items.length ? meta.items.map(l => `<tr>
           <td style="white-space:nowrap">${new Date(l.ts * 1000).toLocaleTimeString()}</td>
           <td><span class="gw-code">${esc(l.request_id || ('#' + l.id))}</span></td>
-          <td>${esc(l.caller_name)}${l.client_ip ? `<br><span style="color:var(--rui-text-muted);font-size:0.72rem">${esc(l.client_ip)}</span>` : ''}</td>
+          <td>${(() => { const ck = keyByCaller(l.caller_name, l.key_id); return `<div class="gw-entity-cell" style="gap:7px">${callerAvatarImg(ck ? ck.id : l.key_id, l.caller_name, 'gw-avatar-xs')}<div>${esc(l.caller_name)}${l.client_ip ? `<br><span style="color:var(--rui-text-muted);font-size:0.72rem">${esc(l.client_ip)}</span>` : ''}</div></div>`; })()}</td>
           <td><span class="gw-code">${esc(l.requested_model)}</span></td>
           <td><div class="gw-prov-cell"><img class="gw-prov-logo" style="width:18px;height:18px" src="${logoUrl(l.provider_domain, l.provider_id)}" alt=""><div><b>${esc(l.provider_id)}/${esc(l.upstream_model)}</b> ${l.fallback_count ? `<span class="rui-badge rui-badge-warning">+${l.fallback_count} fb</span>` : ''} ${l.is_stream ? '<span class="rui-badge rui-badge-primary">stream</span>' : ''}</div></div></td>
           <td><span class="rui-badge ${l.status_code < 300 ? 'rui-badge-success' : 'rui-badge-danger'}">${l.status_code}</span></td>
@@ -1256,7 +1273,7 @@
           </div>
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Caller</span>
-            <span class="gw-table-card-value">${esc(l.caller_name)}${l.client_ip ? `<br><span style="color:var(--rui-text-muted);font-size:0.72rem">${esc(l.client_ip)}</span>` : ''}</span>
+            <span class="gw-table-card-value">${(() => { const ck = keyByCaller(l.caller_name, l.key_id); return `<div class="gw-entity-cell" style="gap:7px">${callerAvatarImg(ck ? ck.id : l.key_id, l.caller_name, 'gw-avatar-xs')}<span>${esc(l.caller_name)}${l.client_ip ? `<br><span style="color:var(--rui-text-muted);font-size:0.72rem">${esc(l.client_ip)}</span>` : ''}</span></div>`; })()}</span>
           </div>
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Requested</span>
@@ -1304,6 +1321,25 @@
       renderLogs();
     }
 
+    function keyByCaller(callerName, keyId) {
+      if (keyId) {
+        const byId = (state.keys || []).find(k => k.id === keyId);
+        if (byId) return byId;
+      }
+      if (!callerName) return null;
+      const q = String(callerName).toLowerCase();
+      return (state.keys || []).find(k =>
+        String(k.owner || '').toLowerCase() === q ||
+        String(k.name || '').toLowerCase() === q ||
+        String(k.id || '').toLowerCase() === q
+      ) || null;
+    }
+    function callerAvatarImg(keyId, label, sizeClass) {
+      const cls = sizeClass ? `gw-avatar ${sizeClass}` : 'gw-avatar';
+      const kid = keyId || encodeURIComponent(label || 'ai');
+      return `<img class="${cls}" src="/api/avatar/${encodeURIComponent(kid)}" alt="${esc(label || '')}" loading="lazy">`;
+    }
+
     function renderKeys() {
       const q = (document.getElementById('keySearch').value || '').trim().toLowerCase();
       const filtered = state.keys.filter(k => !q || (`${k.name} ${k.owner} ${k.role}`).toLowerCase().includes(q));
@@ -1312,7 +1348,7 @@
 
       const tableHtml = '<thead><tr><th>Name</th><th>Owner</th><th>Role</th><th>Token</th><th>RPM</th><th>Status</th><th>Actions</th></tr></thead><tbody>' +
         meta.items.map(k => `<tr>
-          <td><b>${esc(k.name)}</b></td>
+          <td><div class="gw-entity-cell">${callerAvatarImg(k.id, k.owner || k.name)}<b>${esc(k.name)}</b></div></td>
           <td>${esc(k.owner)}</td>
           <td><span class="rui-badge rui-badge-primary">${esc(k.role)}</span></td>
           <td><span class="gw-code">${esc(k.token.slice(0, 14))}...</span></td>
@@ -1330,7 +1366,7 @@
         <div class="gw-table-card">
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Name</span>
-            <span class="gw-table-card-value"><strong>${esc(k.name)}</strong></span>
+            <span class="gw-table-card-value"><div class="gw-entity-cell">${callerAvatarImg(k.id, k.owner || k.name, 'gw-avatar-sm')}<strong>${esc(k.name)}</strong></div></span>
           </div>
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Owner</span>
@@ -1436,25 +1472,25 @@
 
       const maxReq = Math.max(1, ...ov.by_caller.map(c => c.requests));
       const callersTableHtml = '<thead><tr><th>Paperclip Agent / User</th><th>Role</th><th>Req (OK / Err)</th><th>Tokens</th></tr></thead><tbody>' +
-        ov.by_caller.map(c => `<tr>
+        ov.by_caller.map(c => { const ck = keyByCaller(c.caller, c.key_id || c.id); return `<tr>
           <td>
-            <b>${esc(c.caller)}</b>
-            <div class="rui-progress" style="margin-top:6px"><div class="rui-progress-bar" style="width:${c.requests ? Math.max(6, Math.round(c.requests * 100 / maxReq)) : 0}%"></div></div>
+            <div class="gw-entity-cell">${callerAvatarImg(ck ? ck.id : (c.key_id || c.id), c.caller, 'gw-avatar-sm')}<div style="flex:1;min-width:0"><b>${esc(c.caller)}</b>
+            <div class="rui-progress" style="margin-top:6px"><div class="rui-progress-bar" style="width:${c.requests ? Math.max(6, Math.round(c.requests * 100 / maxReq)) : 0}%"></div></div></div></div>
           </td>
           <td><span class="rui-badge rui-badge-primary">${esc(c.role)}</span></td>
           <td style="white-space:nowrap">${c.requests} (${c.ok || 0} / ${c.errors || 0})</td>
           <td>${(c.tokens || 0).toLocaleString()}</td>
-        </tr>`).join('') + '</tbody>';
+        </tr>`; }).join('') + '</tbody>';
 
-      const callersCardsHtml = ov.by_caller.length ? ov.by_caller.map(c => `
+      const callersCardsHtml = ov.by_caller.length ? ov.by_caller.map(c => { const ck = keyByCaller(c.caller, c.key_id || c.id); return `
         <div class="gw-table-card">
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Agent / User</span>
-            <span class="gw-table-card-value"><strong>${esc(c.caller)}</strong> <span class="rui-badge rui-badge-primary">${esc(c.role)}</span></span>
+            <span class="gw-table-card-value"><div class="gw-entity-cell">${callerAvatarImg(ck ? ck.id : (c.key_id || c.id), c.caller, 'gw-avatar-xs')}<strong>${esc(c.caller)}</strong> <span class="rui-badge rui-badge-primary">${esc(c.role)}</span></div></span>
           </div>
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Requests</span>
-            <span class="gw-table-card-value">${c.requests} (${c.ok || 0} OK / ${c.errors || 0} Err)</span>
+            <span class="gw-table-card-value">${c.requests} (${c.ok || 0} / ${c.errors || 0} Err)</span>
           </div>
           <div class="gw-table-card-row">
             <span class="gw-table-card-label">Utilization</span>
@@ -1464,7 +1500,7 @@
             <span class="gw-table-card-label">Tokens</span>
             <span class="gw-table-card-value">${(c.tokens || 0).toLocaleString()}</span>
           </div>
-        </div>`).join('') : '<div style="padding:20px;color:var(--rui-text-muted)">No caller data.</div>';
+        </div>`; }).join('') : '<div style="padding:20px;color:var(--rui-text-muted)">No caller data.</div>';
 
       const callersWrap = document.getElementById('tbl-callers');
       callersWrap.parentElement.classList.add('gw-table-wrap');
