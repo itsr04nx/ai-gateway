@@ -1,4 +1,6 @@
 import asyncio
+import adaptive_engine
+import ml_router
 import hashlib
 import ipaddress
 import json
@@ -339,7 +341,7 @@ def cooldown_seconds_for(status_code: int, failures: int, provider_id: str = "")
     return min(300, 30 * (2 ** min(failures, 3)))
 
 
-def _adaptive_score(row: Dict[str, Any], now: float) -> float:
+def _adaptive_score(row: Dict[str, Any], now: float, est_tokens: int = 0, explore: bool = False) -> float:
     """Compute real-time routing cost combining EWMA reliability, latency, and priority."""
     prio = float(row.get("priority") or 50)
     ewma_ok = float(row.get("ewma_success") if row.get("ewma_success") is not None else 1.0)
@@ -350,7 +352,31 @@ def _adaptive_score(row: Dict[str, Any], now: float) -> float:
         ewma_ok = ewma_ok + (0.85 - ewma_ok) * recovery
     lat = float(row.get("ewma_latency_ms") or row.get("last_latency_ms") or 3000.0)
     fails = int(row.get("consecutive_failures") or 0)
-    return prio + (1.0 - ewma_ok) * 80.0 + fails * 25.0 + min(25.0, lat / 800.0)
+    # Blend learned current-UTC-hour reliability from historical request_logs (O(1) cached)
+    hr_pen = 0.0
+    try:
+        hr_ok, hr_n = adaptive_engine.get_hour_ok_rate(str(row.get("provider_id") or ""), str(row.get("model_id") or ""))
+        if hr_n >= 4:
+            hr_pen = (1.0 - hr_ok) * 38.0
+    except Exception:
+        pass
+    # Blend Random Forest P(200 OK) + Contextual Thompson Sampling RL reward (zero DB overhead)
+    ml_cost = (1.0 - ewma_ok) * 70.0
+    try:
+        rf_rl_cost, _, _ = ml_router.combined_ml_rl_score(
+            str(row.get("provider_id") or ""),
+            str(row.get("model_id") or ""),
+            est_tokens=est_tokens,
+            ewma_ok=ewma_ok,
+            ewma_lat_ms=lat,
+            explore=explore,
+            fail_streak=fails,
+            mins_since_ok=max(0.0, age / 60.0),
+        )
+        ml_cost = 0.55 * rf_rl_cost + 0.45 * ((1.0 - ewma_ok) * 70.0)
+    except Exception:
+        pass
+    return prio * 0.65 + ml_cost + hr_pen * 0.6 + fails * 24.0 + min(22.0, lat / 900.0)
 
 
 def _round_robin_score_bands(items: List[Dict[str, Any]], rr_seed: int) -> List[Dict[str, Any]]:
@@ -431,6 +457,25 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
                 ORDER BY COALESCE(p.cooldown_until, 0) ASC, m.cooldown_until ASC, m.priority ASC
             """, (requested_model,)).fetchall()
         pool = [dict(r) for r in rows]
+        # Universal cross-tier rescue: if any free tier has <3 healthy uncooled models, borrow from ALL other healthy free tiers
+        if requested_model != "firm/paid" and len(pool) < 3:
+            xrows = conn.execute("""
+                SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+                       COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
+                FROM models m
+                JOIN providers p ON p.id = m.provider_id
+                WHERE m.tier IN ('firm/fast','firm/auto','firm/coding','firm/reasoning')
+                  AND m.tier != ? AND m.enabled = 1 AND m.is_free = 1 AND p.enabled = 1
+                  AND COALESCE(p.cooldown_until, 0) <= ? AND m.cooldown_until <= ?
+                  AND (? = 0 OR COALESCE(m.max_input_tokens, 0) = 0 OR m.max_input_tokens >= ?)
+                ORDER BY m.priority ASC
+            """, (requested_model, now, now, est_tokens, est_tokens)).fetchall()
+            seen_pm_x = {(r["provider_id"], r["model_id"]) for r in pool}
+            for xr in xrows:
+                xd = dict(xr)
+                if (xd["provider_id"], xd["model_id"]) not in seen_pm_x:
+                    pool.append(xd)
+                    seen_pm_x.add((xd["provider_id"], xd["model_id"]))
         if has_image and requested_model not in ("firm/vision", "firm/paid"):
             vrows = conn.execute("""
                 SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
@@ -491,8 +536,10 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
         if filtered:
             pool = filtered
 
+    import random as _rnd_ml
+    _explore = (len(pool) > 1 and _rnd_ml.random() < 0.08)
     for r in pool:
-        r["_score"] = _adaptive_score(r, now)
+        r["_score"] = _adaptive_score(r, now, est_tokens=est_tokens, explore=_explore)
     if all(float(r.get("cooldown_until") or 0) <= now for r in pool):
         pool.sort(key=lambda r: r["_score"])
         _rr_counter += 1
@@ -588,6 +635,23 @@ def _classify_upstream_outcome(
             "provider_cd": 21600, "skip_provider": True, "model_cd": 21600,
             "bump_failures": True, "update_ewma": True, "max_tokens_learned": 0,
             "reason": "Free usage limit reached (paused 6h)",
+        }
+
+    if "individual quota reached" in low or "upgrade your subscription to increase" in low:
+        return {
+            "disable_model": False, "demote_paid": False,
+            "provider_cd": 3600, "skip_provider": True, "model_cd": 3600,
+            "bump_failures": True, "update_ewma": True, "max_tokens_learned": 0,
+            "reason": "Individual quota reached (paused 1h)",
+        }
+
+    if status_code == 429 and "free-models-per-day" in low:
+        secs_to_midnight = max(300, 86400 - (int(now) % 86400) + 60)
+        return {
+            "disable_model": False, "demote_paid": False,
+            "provider_cd": secs_to_midnight, "skip_provider": True, "model_cd": secs_to_midnight,
+            "bump_failures": True, "update_ewma": False, "max_tokens_learned": 0,
+            "reason": "OpenRouter daily free limit exhausted; resting until UTC reset",
         }
 
     if status_code == 401:
@@ -706,6 +770,11 @@ def record_outcome(
             conn.execute("UPDATE providers SET last_status=?, last_checked_at=? WHERE id=?", (status_code, now, provider_id))
     conn.commit()
     conn.close()
+    if not str(requested_model or "").startswith("probe:"):
+        try:
+            ml_router.rl_update_online(db, provider_id, model_id, status_code, latency_ms, est_tokens=est_tokens)
+        except Exception:
+            pass
     return skip_provider
 
 
@@ -751,8 +820,10 @@ async def probe_loop() -> None:
                 SELECT DISTINCT m.provider_id, m.model_id
                 FROM models m JOIN providers p ON p.id=m.provider_id
                 WHERE m.enabled=1 AND p.enabled=1
+                  AND COALESCE(p.cooldown_until, 0) <= ?
+                  AND m.cooldown_until <= ?
                 ORDER BY m.provider_id, m.priority
-            """).fetchall()
+            """, (time.time(), time.time())).fetchall()
             conn.close()
             for r in pairs:
                 await probe_single(r["provider_id"], r["model_id"])
@@ -762,15 +833,77 @@ async def probe_loop() -> None:
         await asyncio.sleep(PROBE_INTERVAL_SEC)
 
 
+_adaptive_task: Optional[asyncio.Task] = None
+
+
+async def _run_canary_one(provider_id: str, model_id: str) -> Dict[str, Any]:
+    assert _http is not None
+    access, org_id = get_auth_creds()
+    if not access or not org_id:
+        return {"recovered": False, "provider_id": provider_id, "error": "Console auth not synced"}
+    conn = db()
+    prow = conn.execute("SELECT * FROM providers WHERE id=?", (provider_id,)).fetchone()
+    conn.close()
+    if not prow:
+        return {"recovered": False, "provider_id": provider_id, "error": "Unknown provider"}
+    url = prow["base_url"].rstrip("/") + "/chat/completions"
+    t0 = time.monotonic()
+    try:
+        hdrs = upstream_request_headers(provider_id, prow["auth_header"], access, org_id)
+        resp = await _http.post(
+            url,
+            headers=hdrs,
+            json={"model": model_id, "messages": [{"role": "user", "content": "OK"}], "max_tokens": 4},
+            timeout=15.0,
+        )
+        lat = int((time.monotonic() - t0) * 1000)
+        return adaptive_engine.record_canary_result(db, provider_id, model_id, resp.status_code, lat, resp.text[:200] if resp.status_code != 200 else "")
+    except Exception as exc:
+        lat = int((time.monotonic() - t0) * 1000)
+        return adaptive_engine.record_canary_result(db, provider_id, model_id, 504, lat, str(exc)[:200])
+
+
+async def adaptive_loop() -> None:
+    await asyncio.sleep(4)
+    while True:
+        try:
+            await asyncio.to_thread(adaptive_engine.run_learning_cycle, db, 14)
+        except Exception:
+            pass
+        try:
+            if not ml_router._RL_CACHE:
+                await asyncio.to_thread(ml_router.rl_bootstrap_from_logs, db, 14)
+            if ml_router.should_retrain(min_new_samples=250, max_age_sec=1800):
+                await asyncio.to_thread(ml_router.train_random_forest, db, 25, 5, 12000)
+        except Exception:
+            pass
+        try:
+            canaries = await asyncio.to_thread(adaptive_engine.get_canary_candidates, db)
+            for c in canaries:
+                await _run_canary_one(c["provider_id"], c["model_id"])
+                await asyncio.sleep(2.0)
+        except Exception:
+            pass
+        await asyncio.sleep(600)
+
+
 @asynccontextmanager
 async def lifespan(_app: FastAPI):
     global _http, _probe_task
     init_db()
+    try:
+        ml_router.load_rf_artifact(db)
+    except Exception:
+        pass
     _http = httpx.AsyncClient(timeout=httpx.Timeout(connect=10.0, read=120.0, write=30.0, pool=10.0))
+    global _adaptive_task
     _probe_task = asyncio.create_task(probe_loop()) if PROBE_INTERVAL_SEC > 0 else None
+    _adaptive_task = asyncio.create_task(adaptive_loop())
     try:
         yield
     finally:
+        if _adaptive_task:
+            _adaptive_task.cancel()
         if _probe_task:
             _probe_task.cancel()
         if _http:
@@ -2930,6 +3063,43 @@ async def create_response(
         return StreamingResponse(iter_resp_sse(), media_type="text/event-stream", headers=resp_hdrs)
 
     return JSONResponse(content=resp_body, headers=resp_hdrs)
+
+
+@app.get("/api/ml/status")
+async def api_ml_status():
+    return await asyncio.to_thread(ml_router.get_ml_status, db)
+
+
+@app.post("/api/ml/train")
+async def api_ml_train():
+    rl_arms = await asyncio.to_thread(ml_router.rl_bootstrap_from_logs, db, 14)
+    rf_res = await asyncio.to_thread(ml_router.train_random_forest, db, 25, 5, 12000)
+    return {"ok": rf_res.get("ok", False), "rl_arms_bootstrapped": rl_arms, "rf": rf_res, "status": await asyncio.to_thread(ml_router.get_ml_status, db)}
+
+
+@app.get("/api/adaptive/status")
+async def api_adaptive_status():
+    return await asyncio.to_thread(adaptive_engine.get_status_snapshot, db)
+
+
+@app.post("/api/adaptive/run")
+async def api_adaptive_run():
+    res = await asyncio.to_thread(adaptive_engine.run_learning_cycle, db, 14)
+    return {"result": res, "status": await asyncio.to_thread(adaptive_engine.get_status_snapshot, db)}
+
+
+@app.post("/api/adaptive/canary/{provider_id}")
+async def api_adaptive_canary(provider_id: str):
+    conn = db()
+    best_m = conn.execute(
+        "SELECT model_id FROM models WHERE provider_id=? AND enabled=1 AND is_free=1 ORDER BY priority ASC LIMIT 1",
+        (provider_id,),
+    ).fetchone()
+    conn.close()
+    if not best_m:
+        raise HTTPException(status_code=404, detail=f"No enabled free model for {provider_id}")
+    res = await _run_canary_one(provider_id, str(best_m["model_id"]))
+    return res
 
 
 @app.get("/api/overview")
