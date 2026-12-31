@@ -1,0 +1,71 @@
+name: Build ai-gateway image
+
+# Phase 2 GitHub Actions offload (2026-12-31): build the ai-gateway
+# image on a GitHub runner instead of micro-1, publish to GHCR.
+# Public repo, so Actions minutes are unlimited and the GHCR package
+# is public: micro-1 pulls unauthenticated, no token on the host.
+# Image is tagged by commit SHA, plus latest. Rollback = pull and run
+# the previous SHA tag. No deploy step runs from Actions; micro-1 pulls.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - "Dockerfile"
+      - ".dockerignore"
+      - "app/**"
+      - ".github/workflows/build-ai-gateway.yml"
+  schedule:
+    # Weekly rebuild so base-image security updates land even when the
+    # source is quiet. Mondays 03:47 UTC.
+    - cron: "47 3 * * 1"
+
+permissions:
+  contents: read
+  packages: write
+
+concurrency:
+  group: build-ai-gateway
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout ai-gateway source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Set up QEMU
+        uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+
+      - name: Log in to GHCR
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Build and push
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: ./Dockerfile
+          push: true
+          platforms: linux/amd64,linux/arm64
+          tags: |
+            ghcr.io/itsr04nx/ai-gateway:${{ github.sha }}
+            ghcr.io/itsr04nx/ai-gateway:latest
+          labels: |
+            org.opencontainers.image.source=https://github.com/itsr04nx/ai-gateway
+            org.opencontainers.image.revision=${{ github.sha }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+      - name: Summary
+        run: |
+          echo "Pushed ghcr.io/itsr04nx/ai-gateway:${{ github.sha }} and :latest" >> "$GITHUB_STEP_SUMMARY"
