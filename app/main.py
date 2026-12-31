@@ -3584,7 +3584,31 @@ async def proxy_favicon(domain: str = "", provider: str = ""):
     _favicon_cache[dom] = (now - 82800, svg, "image/svg+xml")  # retry upstream after 1h
     return Response(content=svg, media_type="image/svg+xml", headers={"Cache-Control": "public, max-age=3600"})
 
+@app.get("/assets/{asset_path:path}")
+async def portal_asset(asset_path: str):
+    """Vite build assets (app/dist/assets). Same exposure as the dashboard
+    index itself; API/auth routes are unchanged. Rollback = remove app/dist."""
+    base = os.path.join(os.path.dirname(__file__), "dist", "assets")
+    path = os.path.normpath(os.path.join(base, asset_path))
+    if not path.startswith(base + os.sep) or not os.path.isfile(path):
+        raise HTTPException(status_code=404, detail="Not found")
+    media = {
+        ".js": "text/javascript", ".css": "text/css", ".map": "application/json",
+        ".svg": "image/svg+xml", ".png": "image/png", ".ico": "image/x-icon",
+        ".woff2": "font/woff2",
+    }.get(os.path.splitext(path)[1].lower(), "application/octet-stream")
+    with open(path, "rb") as f:
+        return Response(content=f.read(), media_type=media,
+                        headers={"Cache-Control": "public, max-age=31536000, immutable"})
+
+
 @app.get("/", response_class=HTMLResponse)
 async def portal_home():
-    with open(os.path.join(os.path.dirname(__file__), "static", "index.html")) as f:
+    # React+Vite build when present (app/dist, built from frontend/ in the
+    # Dockerfile or placed in the micro-1 bind mount); legacy single-file
+    # dashboard remains the fallback/rollback.
+    dist_idx = os.path.join(os.path.dirname(__file__), "dist", "index.html")
+    idx = dist_idx if os.path.isfile(dist_idx) else os.path.join(
+        os.path.dirname(__file__), "static", "index.html")
+    with open(idx) as f:
         return HTMLResponse(f.read(), headers={"Cache-Control": "no-store, max-age=0"})

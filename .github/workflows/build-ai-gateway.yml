@@ -15,6 +15,7 @@ on:
       - "Dockerfile"
       - ".dockerignore"
       - "app/**"
+      - "frontend/**"
       - ".github/workflows/build-ai-gateway.yml"
   schedule:
     # Weekly rebuild so base-image security updates land even when the

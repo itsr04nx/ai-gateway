@@ -5,3 +5,5 @@ __pycache__/
 *.pyc
 *.bak*
 *.new
+node_modules/
+dist/

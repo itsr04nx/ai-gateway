@@ -1,0 +1,37 @@
+  <header class="rui-navbar rui-navbar-brand">
+    <a class="rui-brand" href="/">
+      <div class="rui-brand-logo" style="background:transparent!important;border:none!important;padding:0!important;box-shadow:none!important;width:34px;height:34px;"><img src="https://ui.rohan.run.place/brand/assets/ai-gateway/icon-128.png" width="34" height="34" alt="AI Gateway" style="display:block;width:34px;height:34px;object-fit:contain;" /></div>
+      <div>
+        <h1 class="rui-brand-title">Firm AI Gateway</h1>
+        <p class="rui-brand-sub"><span class="rui-dot rui-dot-success" id="hdr-dot"></span> <span id="hdr-status">Online · micro-1</span></p>
+      </div>
+    </a>
+    <div class="rui-nav-actions">
+      <button class="rui-sidebar-toggle" id="sidebarToggle" aria-label="Open navigation menu" aria-expanded="false" aria-controls="sidebar">
+        <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg>
+      </button>
+      <div class="rui-user-badge">
+        <div class="rui-avatar" id="hdr-avatar">R</div>
+        <div>
+          <div class="rui-user-name" id="hdr-user">rohan</div>
+          <div class="rui-user-role">Free-Tier Router</div>
+        </div>
+      </div>
+      <button class="rui-icon-btn rui-icon-btn-nav" onclick="probeAll()" title="Probe All Free Models" aria-label="Probe All Free Models">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/></svg>
+      </button>
+      <button class="rui-icon-btn rui-icon-btn-nav" onclick="refreshAll()" title="Refresh Dashboard" aria-label="Refresh Dashboard">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><polyline points="23 4 23 10 17 10"/><polyline points="1 20 1 14 7 14"/><path d="M3.51 9a9 9 0 0 1 14.85-3.36L23 10M1 14l4.64 4.36A9 9 0 0 0 20.49 15"/></svg>
+      </button>
+      <a class="rui-icon-btn rui-icon-btn-nav" href="https://paperclip.rohan.run.place/" title="Paperclip Orchestrator" aria-label="Paperclip Orchestrator">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21.44 11.05l-9.19 9.19a6 6 0 0 1-8.49-8.49l9.19-9.19a4 4 0 0 1 5.66 5.66l-9.2 9.19a2 2 0 0 1-2.83-2.83l8.49-8.48"/></svg>
+      </a>
+      <a class="rui-icon-btn rui-icon-btn-nav" href="https://auth.rohan.run.place/" title="Firm Portal" aria-label="Firm Portal">
+        <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+      </a>
+    </div>
+  </header>
+
+  <!-- Mobile Sidebar Backdrop -->
+  <div class="rui-sidebar-backdrop" id="sidebarBackdrop" onclick="closeSidebar()"></div>
+

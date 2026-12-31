@@ -1,0 +1,289 @@
+  <div class="gw-wrap">
+    <div class="gw-kpis" id="kpis" aria-busy="true"><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div></div>
+
+    <div class="gw-shell">
+      <aside class="rui-sidebar" id="sidebar" role="navigation" aria-label="Control Plane navigation">
+        <div class="rui-sidebar-title">Control Plane</div>
+        <button class="rui-nav-item active" onclick="showTab('overview', this)">Overview &amp; Agents</button>
+        <button class="rui-nav-item" onclick="showTab('models', this)">Models &amp; Failover</button>
+        <button class="rui-nav-item" onclick="showTab('adaptive', this)">&#9889; Adaptive Engine</button>
+        <button class="rui-nav-item" onclick="showTab('logs', this)">Logs &amp; Errors</button>
+        <button class="rui-nav-item" onclick="showTab('keys', this)">Virtual Keys &amp; Setup</button>
+        <div class="rui-sidebar-title" style="margin-top:18px">Quick Links</div>
+        <a class="rui-nav-item" href="https://paperclip.rohan.run.place/">Paperclip Agents</a>
+        <a class="rui-nav-item" href="https://opencode.rohan.run.place/">OpenCode IDE</a>
+        <a class="rui-nav-item" href="https://status.rohan.run.place/">System Status</a>
+        <a class="rui-nav-item" href="https://ui.rohan.run.place/">RunUI Design System</a>
+      </aside>
+
+      <div style="min-width:0">
+        <section id="tab-overview">
+          <div class="gw-overview-grid">
+            <div class="rui-card">
+              <div class="rui-card-header">
+                <div>
+                  <h2 class="rui-card-title">Providers Health &amp; 24h Traffic</h2>
+                  <p class="rui-card-subtitle">All Console free-tier, mixed &amp; paid providers synced dynamically</p>
+                </div>
+                <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                  <div class="rui-filter-group">
+                    <button class="rui-filter-btn active" onclick="setProvBilling('all', this)">All</button>
+                    <button class="rui-filter-btn" onclick="setProvBilling('free', this)">Free</button>
+                    <button class="rui-filter-btn" onclick="setProvBilling('paid', this)">Paid</button>
+                  </div>
+                  <span class="rui-badge rui-badge-neutral" id="probe-summary">Prober idle</span>
+                </div>
+              </div>
+              <div class="rui-table-wrap">
+                <table class="rui-table" id="tbl-providers" aria-busy="true"><tbody><tr class="gw-skel-row"><td><div class="rui-skel" style="min-height:64px" role="status" aria-label="Loading providers"></div></td></tr></tbody></table>
+              </div>
+            </div>
+
+            <div class="rui-card">
+              <div class="rui-card-header">
+                <div>
+                  <h2 class="rui-card-title">Paperclip Agents &amp; User Utilisation</h2>
+                  <p class="rui-card-subtitle">24h requests, errors, and token consumption per virtual key</p>
+                </div>
+              </div>
+              <div class="rui-table-wrap">
+                <table class="rui-table" id="tbl-callers" aria-busy="true"><tbody><tr class="gw-skel-row"><td><div class="rui-skel" style="min-height:64px" role="status" aria-label="Loading agents"></div></td></tr></tbody></table>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <section id="tab-adaptive" style="display:none">
+          <div class="rui-card" style="margin-bottom:14px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">&#129504; ML &amp; RL Routing Brain (Random Forest + Contextual Bandit)</h2>
+                <p class="rui-card-subtitle">Online Thompson Sampling updates after every request · Random Forest auto-retrains every 250 requests or 30 min (strict 80/20 temporal holdout)</p>
+              </div>
+              <button class="rui-btn rui-btn-primary" id="ml-train-btn" onclick="trainMlNow()">Train ML + RL Now</button>
+            </div>
+            <div id="ml-kpis" class="adp-kpis"></div>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(300px,1fr));gap:14px;margin-top:10px">
+              <div>
+                <div style="font-size:12px;font-weight:700;margin-bottom:8px;opacity:.85">Feature Importances (Random Forest)</div>
+                <div id="ml-feat-imp"></div>
+              </div>
+              <div>
+                <div style="font-size:12px;font-weight:700;margin-bottom:8px;opacity:.85">Recent Training Runs (Self-Improvement Log)</div>
+                <div style="overflow-x:auto"><table class="rui-table" id="ml-runs-tbl"></table></div>
+              </div>
+            </div>
+            <div style="margin-top:14px">
+              <div style="font-size:12px;font-weight:700;margin-bottom:6px;opacity:.85">Top Contextual RL Bandit Arms (Hour Window &times; Prompt Size)</div>
+              <div style="overflow-x:auto"><table class="rui-table" id="ml-arms-tbl"></table></div>
+            </div>
+          </div>
+
+          <div class="rui-card" style="margin-bottom:14px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Self-Adaptive Free-Tier Engine</h2>
+                <p class="rui-card-subtitle">Learns hourly UTC reliability, quota reset windows, outage durations &amp; auto-ranks priorities every 10 min</p>
+              </div>
+              <button class="rui-btn rui-btn-primary" id="adp-run-btn" onclick="runAdaptiveNow()">Re-Learn &amp; Re-Rank Now</button>
+            </div>
+            <div id="adp-kpis" class="adp-kpis"></div>
+            <div id="adp-providers"></div>
+          </div>
+
+          <div class="rui-card" style="margin-bottom:14px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Auto-Ranked Model Priorities</h2>
+                <p class="rui-card-subtitle">Live composite rank across recent reliability, current UTC hour curve &amp; latency (manual locks preserved)</p>
+              </div>
+              <select class="rui-select" id="adp-tier-sel" onchange="renderAdaptive()" style="width:160px">
+                <option value="firm/auto">firm/auto</option>
+                <option value="firm/fast">firm/fast</option>
+                <option value="firm/coding">firm/coding</option>
+                <option value="firm/reasoning">firm/reasoning</option>
+              </select>
+            </div>
+            <div style="overflow-x:auto"><table class="rui-table" id="adp-tier-tbl"></table></div>
+          </div>
+
+          <div class="rui-card">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Adaptive Audit Trail</h2>
+                <p class="rui-card-subtitle">Auto-priority changes, canary recoveries &amp; reset detections</p>
+              </div>
+            </div>
+            <div style="overflow-x:auto"><table class="rui-table" id="adp-events-tbl"></table></div>
+          </div>
+        </section>
+
+        <section id="tab-models" class="rui-card" style="display:none">
+          <div class="rui-card-header">
+            <div>
+              <h2 class="rui-card-title">Models &amp; Routing Pools</h2>
+              <p class="rui-card-subtitle">Click any model card or row for full diagnostics, priority editing, and probe/cooldown controls</p>
+            </div>
+            <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+              <div class="rui-filter-group">
+                <button class="rui-filter-btn active" id="view-cards-btn" onclick="setModelView('cards')">Cards</button>
+                <button class="rui-filter-btn" id="view-table-btn" onclick="setModelView('table')">Table</button>
+              </div>
+              <button class="rui-btn rui-btn-secondary rui-btn-sm" onclick="RunUI.openModal('#addRouteModal')">+ Add Route / Tier</button>
+              <button class="rui-btn rui-btn-primary rui-btn-sm" onclick="probeAll()">Probe All</button>
+            </div>
+          </div>
+
+          <div class="rui-controls" style="margin-bottom:14px">
+            <div class="rui-search-box" style="min-width:220px;flex:1">
+              <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+              <input class="rui-input" id="modelSearch" type="search" placeholder="Search model ID, provider, notes...">
+            </div>
+            <select class="rui-select" id="modelProvFilter" style="width:210px">
+              <option value="all">All Providers</option>
+            </select>
+            <select class="rui-select" id="modelBillingFilter" style="width:140px">
+              <option value="all">All Billing</option>
+              <option value="free">$0 Free Only</option>
+              <option value="paid">Paid Only</option>
+            </select>
+            <select class="rui-select" id="modelStatusFilter" style="width:150px">
+              <option value="all">All Statuses</option>
+              <option value="healthy">Healthy</option>
+              <option value="cooldown">Cooldown</option>
+              <option value="untested">Untested</option>
+              <option value="disabled">Disabled</option>
+            </select>
+            <select class="rui-select" id="modelPageSize" style="width:115px">
+              <option value="9">9 / page</option>
+              <option value="12" selected>12 / page</option>
+              <option value="24">24 / page</option>
+              <option value="48">48 / page</option>
+            </select>
+          </div>
+
+          <div class="rui-filter-group" id="tierPills" style="margin-bottom:16px"></div>
+
+          <div id="models-cards-view" class="gw-cards-grid" aria-busy="true"><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div><div class="rui-skel rui-skel-card"></div></div>
+          <div id="models-table-view" class="rui-table-wrap" style="display:none">
+            <table class="rui-table" id="tbl-models"></table>
+          </div>
+          <div class="rui-pagination" id="models-pager"></div>
+        </section>
+
+        <section id="tab-logs" style="display:none">
+          <div class="rui-card" style="margin-bottom:16px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Model Routing Audit — Which Model Every Request Went To</h2>
+                <p class="rui-card-subtitle" id="audit-summary-sub">Upstream model share, latency, token usage, and callers</p>
+              </div>
+              <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap">
+                <select class="rui-select" id="auditHours" style="width:130px" onchange="refreshAudit()">
+                  <option value="24" selected>Last 24h</option>
+                  <option value="168">Last 7 days</option>
+                  <option value="0">All time</option>
+                </select>
+                <label style="display:flex;align-items:center;gap:6px;font-size:0.82rem;color:var(--rui-text-secondary);cursor:pointer;user-select:none">
+                  <input type="checkbox" id="auditIncludeProbes" onchange="refreshAudit()"> Include Health Probes
+                </label>
+                <a class="rui-btn rui-btn-secondary rui-btn-sm" id="audit-csv-btn" href="/api/audit?hours=24&include_probes=0&format=csv" target="_blank">Export CSV</a>
+              </div>
+            </div>
+            <div class="rui-table-wrap">
+              <table class="rui-table" id="tbl-audit-models"></table>
+            </div>
+          </div>
+
+          <div class="rui-card">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Request-by-Request Audit Trail</h2>
+                <p class="rui-card-subtitle">Exact caller, Request ID, requested pool tier, upstream provider/model, fallbacks &amp; latency</p>
+              </div>
+            </div>
+            <div class="rui-controls" style="margin-bottom:14px">
+              <div class="rui-search-box" style="min-width:220px;flex:1">
+                <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><line x1="21" y1="21" x2="16.65" y2="16.65"/></svg>
+                <input class="rui-input" id="logSearch" type="search" placeholder="Search req ID, caller, IP, model, error detail...">
+              </div>
+              <select class="rui-select" id="logCallerFilter" style="width:180px">
+                <option value="all">All Callers</option>
+              </select>
+              <select class="rui-select" id="logStatusFilter" style="width:165px">
+                <option value="all">All Statuses</option>
+                <option value="ok">2xx Success</option>
+                <option value="err">Errors (&ge;400)</option>
+                <option value="fb">Failover Rescues</option>
+              </select>
+              <select class="rui-select" id="logPageSize" style="width:115px">
+                <option value="15" selected>15 / page</option>
+                <option value="25">25 / page</option>
+                <option value="50">50 / page</option>
+                <option value="100">100 / page</option>
+              </select>
+            </div>
+            <div class="rui-table-wrap">
+              <table class="rui-table" id="tbl-logs"></table>
+            </div>
+            <div class="rui-pagination" id="logs-pager"></div>
+          </div>
+        </section>
+
+        <section id="tab-keys" style="display:none">
+          <div class="rui-card" style="margin-bottom:16px">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">Virtual API Keys</h2>
+                <p class="rui-card-subtitle">Per-agent &amp; per-user Bearer tokens synced dynamically from Paperclip &amp; LLDAP</p>
+              </div>
+            </div>
+            <div class="gw-inline-form">
+              <input class="rui-input" id="nk-name" style="width:210px" placeholder="Name (e.g. Paperclip QA)">
+              <input class="rui-input" id="nk-owner" style="width:160px" placeholder="Owner (e.g. qa-agent)">
+              <select class="rui-select" id="nk-role" style="width:110px">
+                <option value="agent">agent</option>
+                <option value="user">user</option>
+                <option value="service">service</option>
+              </select>
+              <input class="rui-input" id="nk-rpm" type="number" value="60" style="width:90px" title="RPM Limit">
+              <button class="rui-btn rui-btn-primary" onclick="createKey()">Create Key</button>
+              <input class="rui-input" id="keySearch" type="search" style="margin-left:auto;width:220px" placeholder="Filter keys...">
+            </div>
+            <div class="rui-table-wrap">
+              <table class="rui-table" id="tbl-keys"></table>
+            </div>
+            <div class="rui-pagination" id="keys-pager"></div>
+          </div>
+
+          <div class="rui-card">
+            <div class="rui-card-header">
+              <div>
+                <h2 class="rui-card-title">API Quickstart &amp; Agent Usage Guide</h2>
+                <p class="rui-card-subtitle">OpenAI-compatible HTTPS endpoint (`https://ai.rohan.run.place/v1`), virtual-key auth, audit headers &amp; code snippets</p>
+              </div>
+              <a class="rui-btn rui-btn-secondary rui-btn-sm" href="/api/guide" target="_blank">GET /api/guide (JSON)</a>
+            </div>
+            <p id="tier-list-summary" style="margin:0 0 12px;color:var(--rui-text-muted);font-size:0.85rem"></p>
+            <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(320px,1fr));gap:14px;margin-bottom:14px">
+              <div style="border:1px solid var(--rui-border);border-radius:var(--rui-radius);padding:12px">
+                <div style="font-weight:600;margin-bottom:6px">1. Endpoints &amp; Authentication</div>
+                <div style="font-size:0.82rem;color:var(--rui-text-secondary);line-height:1.55">
+                  <div><b>Public Base URL:</b> <span class="gw-code">https://ai.rohan.run.place/v1</span></div>
+                  <div><b>Tailscale Internal:</b> <span class="gw-code">http://100.100.224.19:4000/v1</span></div>
+                  <div><b>Auth Header:</b> <span class="gw-code">Authorization: Bearer sk-firm-...</span></div>
+                  <div><b>Audit Headers Returned:</b> <span class="gw-code">X-Firm-Request-Id</span>, <span class="gw-code">X-Firm-Provider</span>, <span class="gw-code">X-Firm-Model</span></div>
+                </div>
+              </div>
+              <div style="border:1px solid var(--rui-border);border-radius:var(--rui-radius);padding:12px">
+                <div style="font-weight:600;margin-bottom:6px">2. curl &amp; Python SDK Example</div>
+                <pre class="gw-pre" style="margin:0;font-size:0.74rem">curl -sS https://ai.rohan.run.place/v1/chat/completions   -H "Content-Type: application/json"   -H "Authorization: Bearer YOUR_SK_FIRM_KEY"   -d '{"model":"firm/fast","messages":[{"role":"user","content":"Hello"}],"max_tokens":128}'</pre>
+              </div>
+            </div>
+            <pre class="gw-pre" id="dynamic-snippet"></pre>
+          </div>
+        </section>
+      </div>
+    </div>
+  </div>
+

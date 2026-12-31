@@ -1,0 +1,59 @@
+  <!-- Model More Info Modal -->
+  <div class="rui-modal-backdrop" id="modelModal" onclick="if(event.target===this) RunUI.closeModal('#modelModal')">
+    <div class="rui-modal rui-modal-lg">
+      <div class="rui-modal-header">
+        <div style="display:flex;align-items:center;gap:12px">
+          <img id="mm-logo" class="gw-prov-logo" style="width:36px;height:36px" src="" alt="">
+          <div>
+            <h3 class="rui-card-title" id="mm-title" style="margin:0">Model Details</h3>
+            <p class="rui-card-subtitle" id="mm-sub" style="margin:2px 0 0"></p>
+          </div>
+        </div>
+        <button class="rui-icon-btn" onclick="RunUI.closeModal('#modelModal')" title="Close" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div id="mm-badge-row" style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:10px"></div>
+      <dl class="gw-kv" id="mm-kv"></dl>
+      <div class="rui-modal-footer" id="mm-footer"></div>
+    </div>
+  </div>
+
+  <!-- Add Route / Tier Modal -->
+  <div class="rui-modal-backdrop" id="addRouteModal" onclick="if(event.target===this) RunUI.closeModal('#addRouteModal')">
+    <div class="rui-modal rui-modal-lg">
+      <div class="rui-modal-header">
+        <h3 class="rui-card-title" style="margin:0">Add Model Route or Tier</h3>
+        <button class="rui-icon-btn" onclick="RunUI.closeModal('#addRouteModal')" title="Close" aria-label="Close">
+          <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><line x1="18" y1="6" x2="6" y2="18"/><line x1="6" y1="6" x2="18" y2="18"/></svg>
+        </button>
+      </div>
+      <div class="rui-field">
+        <label class="rui-label">Provider</label>
+        <select class="rui-select" id="ar-prov"></select>
+      </div>
+      <div class="rui-field">
+        <label class="rui-label">Model ID</label>
+        <input class="rui-input" id="ar-model" placeholder="e.g. qwen/qwen3.8-27b or glm-4.7-flash">
+      </div>
+      <div class="rui-grid-2">
+        <div class="rui-field">
+          <label class="rui-label">Routing Tier (e.g. firm/coding)</label>
+          <input class="rui-input" id="ar-tier" value="firm/coding">
+        </div>
+        <div class="rui-field">
+          <label class="rui-label">Priority (lower runs first)</label>
+          <input class="rui-input" id="ar-prio" type="number" value="25">
+        </div>
+      </div>
+      <div class="rui-field">
+        <label class="rui-label">Notes</label>
+        <input class="rui-input" id="ar-notes" placeholder="Optional description">
+      </div>
+      <div class="rui-modal-footer">
+        <button class="rui-btn rui-btn-secondary" onclick="RunUI.closeModal('#addRouteModal')">Cancel</button>
+        <button class="rui-btn rui-btn-primary" onclick="addRoute()">Save Route</button>
+      </div>
+    </div>
+  </div>
+
