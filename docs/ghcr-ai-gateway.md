@@ -39,3 +39,22 @@ via compose env/volumes; it is never baked into the image
   Disable the workflow in the GitHub Actions tab if needed.
 - Nothing in this workflow touches DNS, SSO, provider keys, or
   running containers.
+
+## Production GHCR deploy (2027-01-02)
+
+Rohan approved GHCR production deploy. Compose on micro-1 (and this
+repo) pins
+`ghcr.io/itsr04nx/ai-gateway:bd586ad055567dd41516556a82534b767927a057`
+(digest sha256:091f31a8...) and the `./app:/app` bind mount is
+removed, so /app including the dist dashboard comes only from the
+image. `data/` volume and `.env` env_file unchanged. Backup of the
+previous compose + container inspect (root-only) at
+`/root/backups/ghcr-deploy-20270101T190955Z/` on micro-1.
+Verified after recreate: /health ok, 62/62 healthy models,
+auth_synced true, dashboard / 200, /api/ml/status and
+/api/adaptive/status 200, /v1/models still requires Bearer auth,
+myai/paperclip/auth/myapps dependents responding.
+Rollback: restore the backed-up compose (build: . plus ./app:/app
+mount), `docker compose up -d --no-deps ai-gateway` on micro-1,
+verify /health. Previous local image ai-gateway-ai-gateway:latest
+(8d641696...) was kept on micro-1.
