@@ -1,0 +1,7 @@
+[Unit]
+Description=Alert that opencode-cred-sync.service failed
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/firm-ai-gateway-guard cred-check --sync-failed
+TimeoutStartSec=120
