@@ -52,6 +52,61 @@ def infer_provider_domain(provider_id: str, domain: str = "", base_url: str = ""
     return d or "rohan.run.place"
 
 
+# --- Auth circuit breaker (2027-01-02 console credential revocation) ---
+# Every console-* provider plus opencode itself authenticate with the one
+# synced OpenCode Console credential, so they are ONE failure domain however
+# many provider names they carry. When that credential was revoked, each
+# request burned an attempt on every console provider before reaching a
+# non-console rescue model, and firm/fast had no rescue at all. Providers
+# with their own api_key_env credential (freeai, google-agy) are separate
+# domains, grouped by that credential name.
+CONSOLE_FAILURE_DOMAIN = "opencode-console"
+AUTH_CIRCUIT_BREAKER_SEC = int(os.getenv("AUTH_CIRCUIT_BREAKER_SEC", "1800"))
+# Error bodies that mean the shared console credential itself was rejected,
+# as opposed to a downstream provider rejecting its own key through the
+# console proxy. Only these pause the whole domain in the DB; any 401 still
+# skips the rest of the domain for the current request.
+_CONSOLE_AUTH_MARKERS = ("invalid credential", "authentication_error")
+
+
+def provider_failure_domain(provider_id: str, api_key_env: str = "", base_url: str = "") -> str:
+    pid = (provider_id or "").strip().lower()
+    if pid == "opencode" or pid.startswith("console-"):
+        return CONSOLE_FAILURE_DOMAIN
+    env_name = (api_key_env or "").strip()
+    if env_name:
+        return f"credential:{env_name}"
+    if "opencode.ai" in (base_url or "").lower():
+        return CONSOLE_FAILURE_DOMAIN
+    return pid or "unknown"
+
+
+def _is_console_auth_rejection(provider_id: str, error_detail: str) -> bool:
+    if provider_failure_domain(provider_id) != CONSOLE_FAILURE_DOMAIN:
+        return False
+    low = (error_detail or "").lower()
+    return any(m in low for m in _CONSOLE_AUTH_MARKERS)
+
+
+def _is_rescue_candidate(row: Dict[str, Any]) -> bool:
+    """Rescue rows are last-resort only, whatever the adaptive score says."""
+    return bool(row.get("manual_override")) and str(row.get("notes") or "").startswith("rescue fallback")
+
+
+def _skip_failure_domain(skip_providers: Set[str], candidates: List[Dict[str, Any]],
+                         provider_id: str, cand: Dict[str, Any]) -> str:
+    """After a 401, do not retry the same credential under another name."""
+    domain = provider_failure_domain(
+        provider_id, str(cand.get("prov_api_key_env") or ""), str(cand.get("base_url") or ""))
+    for c in candidates:
+        if provider_failure_domain(str(c.get("provider_id") or ""),
+                                   str(c.get("prov_api_key_env") or ""),
+                                   str(c.get("base_url") or "")) == domain:
+            skip_providers.add(str(c.get("provider_id")))
+    skip_providers.add(provider_id)
+    return domain
+
+
 def db() -> sqlite3.Connection:
     os.makedirs(os.path.dirname(DB_PATH), exist_ok=True)
     conn = sqlite3.connect(DB_PATH, timeout=20, check_same_thread=False)
@@ -169,6 +224,17 @@ def init_db() -> None:
     CREATE TABLE IF NOT EXISTS settings (
         key TEXT PRIMARY KEY,
         value TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS adaptive_events (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts REAL NOT NULL,
+        provider_id TEXT NOT NULL DEFAULT '',
+        model_id TEXT NOT NULL DEFAULT '',
+        tier TEXT NOT NULL DEFAULT '',
+        event_type TEXT NOT NULL,
+        old_val TEXT NOT NULL DEFAULT '',
+        new_val TEXT NOT NULL DEFAULT '',
+        reason TEXT NOT NULL DEFAULT ''
     );
     CREATE TABLE IF NOT EXISTS search_cache (
         cache_key TEXT PRIMARY KEY,
@@ -337,7 +403,7 @@ def cooldown_seconds_for(status_code: int, failures: int, provider_id: str = "")
             return min(180, 30 * (2 ** min(failures, 2)))
         return min(600, 60 * (2 ** min(failures, 3)))
     if status_code in (401, 403):
-        return 300
+        return AUTH_CIRCUIT_BREAKER_SEC
     return min(300, 30 * (2 ** min(failures, 3)))
 
 
@@ -428,7 +494,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
     if requested_model.startswith("firm/"):
         free_guard = "" if requested_model == "firm/paid" else "AND m.is_free = 1"
         rows = conn.execute(f"""
-            SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+            SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                    COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
             FROM models m
             JOIN providers p ON p.id = m.provider_id
@@ -438,7 +504,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
         """, (requested_model, now, now, est_tokens, est_tokens)).fetchall()
         if not rows:
             rows = conn.execute(f"""
-                SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+                SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                        COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
                 FROM models m
                 JOIN providers p ON p.id = m.provider_id
@@ -449,7 +515,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
             """, (requested_model, now, est_tokens, est_tokens)).fetchall()
         if not rows:
             rows = conn.execute(f"""
-                SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+                SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                        COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
                 FROM models m
                 JOIN providers p ON p.id = m.provider_id
@@ -460,7 +526,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
         # Universal cross-tier rescue: if any free tier has <3 healthy uncooled models, borrow from ALL other healthy free tiers
         if requested_model != "firm/paid" and len(pool) < 3:
             xrows = conn.execute("""
-                SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+                SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                        COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
                 FROM models m
                 JOIN providers p ON p.id = m.provider_id
@@ -478,7 +544,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
                     seen_pm_x.add((xd["provider_id"], xd["model_id"]))
         if has_image and requested_model not in ("firm/vision", "firm/paid"):
             vrows = conn.execute("""
-                SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+                SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                        COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
                 FROM models m
                 JOIN providers p ON p.id = m.provider_id
@@ -496,7 +562,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
         is_direct = True
         prov, mod = requested_model.split("/", 1)
         drows = conn.execute("""
-            SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled
+            SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled
             FROM models m JOIN providers p ON p.id = m.provider_id
             WHERE m.provider_id = ? AND m.model_id = ? AND p.enabled = 1
             LIMIT 1
@@ -509,9 +575,10 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
                 direct = [{
                     "id": None, "provider_id": prov, "model_id": mod, "tier": "direct",
                     "priority": 1, "base_url": prow["base_url"], "auth_header": prow["auth_header"],
+                    "prov_api_key_env": prow["api_key_env"] if "api_key_env" in prow.keys() else "",
                 }]
         frows = conn.execute("""
-            SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+            SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                    COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
             FROM models m JOIN providers p ON p.id = m.provider_id
             WHERE m.tier = 'firm/fast' AND m.enabled = 1 AND m.is_free = 1 AND p.enabled = 1
@@ -521,7 +588,7 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
         pool = [dict(r) for r in frows]
     else:
         rows = conn.execute("""
-            SELECT m.*, p.base_url, p.auth_header, p.enabled AS prov_enabled,
+            SELECT m.*, p.base_url, p.auth_header, p.api_key_env AS prov_api_key_env, p.enabled AS prov_enabled,
                    COALESCE(p.cooldown_until, 0) AS prov_cooldown_until
             FROM models m JOIN providers p ON p.id = m.provider_id
             WHERE m.tier = 'firm/auto' AND m.enabled = 1 AND m.is_free = 1 AND p.enabled = 1
@@ -550,6 +617,9 @@ def pick_candidates(requested_model: str, est_tokens: int = 0, has_tools: bool =
         non_vis = [r for r in pool if r not in vis]
         if vis:
             pool = vis + non_vis
+
+    if len(pool) > 1:
+        pool = [r for r in pool if not _is_rescue_candidate(r)] + [r for r in pool if _is_rescue_candidate(r)]
 
     return (direct + pool) if is_direct else pool
 
@@ -655,11 +725,20 @@ def _classify_upstream_outcome(
         }
 
     if status_code == 401:
+        pause_domain = _is_console_auth_rejection(provider_id, error_detail)
+        mins = max(1, AUTH_CIRCUIT_BREAKER_SEC // 60)
         return {
             "disable_model": False, "demote_paid": False,
-            "provider_cd": 300, "skip_provider": True, "model_cd": 300,
+            "provider_cd": AUTH_CIRCUIT_BREAKER_SEC, "skip_provider": True,
+            "skip_failure_domain": True, "pause_failure_domain": pause_domain,
+            "model_cd": AUTH_CIRCUIT_BREAKER_SEC,
             "bump_failures": True, "update_ewma": True, "max_tokens_learned": 0,
-            "reason": "Auth rejected (HTTP 401)",
+            "reason": (
+                f"Auth rejected (HTTP 401); console credential rejected, "
+                f"whole {CONSOLE_FAILURE_DOMAIN} domain paused {mins}m"
+                if pause_domain else
+                f"Auth rejected (HTTP 401); provider paused {mins}m"
+            ),
         }
 
     return {
@@ -719,6 +798,21 @@ def record_outcome(
             UPDATE providers SET cooldown_until=0, last_status=?, last_error='', last_checked_at=?
             WHERE id=?
         """, (status_code, now, provider_id))
+        if provider_failure_domain(provider_id) == CONSOLE_FAILURE_DOMAIN:
+            # The shared credential just worked: a domain pause from an
+            # earlier 401 is stale. Only clear rows paused for that 401,
+            # never a 402/429 cooldown on another console provider.
+            conn.execute("""
+                UPDATE providers SET cooldown_until=0, last_error=''
+                WHERE (id='opencode' OR id LIKE 'console-%') AND last_status=401
+            """)
+            conn.execute("""
+                UPDATE models SET cooldown_until=0
+                WHERE (provider_id='opencode' OR provider_id LIKE 'console-%')
+                  AND last_status=401 AND cooldown_until > ?
+            """, (now,))
+            conn.execute(
+                "INSERT OR REPLACE INTO settings (key, value) VALUES ('auth_circuit_breaker_until', '0')")
     else:
         cur = conn.execute(
             "SELECT COALESCE(MAX(consecutive_failures), 0) FROM models WHERE provider_id=? AND model_id=?",
@@ -766,6 +860,35 @@ def record_outcome(
                 SET cooldown_until=MAX(COALESCE(cooldown_until, 0), ?), last_status=?, last_error=?, last_checked_at=?
                 WHERE id=?
             """, (now + pcd, status_code, (act["reason"] or error_detail)[:300], now, provider_id))
+            if act.get("pause_failure_domain"):
+                # One revoked credential must not be retried under every
+                # console-* name. Pause the whole domain; pick_candidates
+                # then serves only non-console (rescue) providers until the
+                # pause expires, a console success, or a changed credential
+                # is synced (see sync_auth).
+                until = now + pcd
+                conn.execute("""
+                    UPDATE providers
+                    SET cooldown_until=MAX(COALESCE(cooldown_until, 0), ?),
+                        last_status=401, last_error=?, last_checked_at=?
+                    WHERE id='opencode' OR id LIKE 'console-%'
+                """, (until, act["reason"][:300], now))
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('auth_circuit_breaker_until', ?)",
+                    (str(until),))
+                conn.execute(
+                    "INSERT OR REPLACE INTO settings (key, value) VALUES ('auth_circuit_breaker_provider', ?)",
+                    (provider_id,))
+                if conn.execute(
+                    "SELECT 1 FROM sqlite_master WHERE type='table' AND name='adaptive_events'"
+                ).fetchone():
+                    conn.execute("""
+                        INSERT INTO adaptive_events
+                            (ts, provider_id, model_id, tier, event_type, old_val, new_val, reason)
+                        VALUES (?, ?, ?, '', 'auth_circuit_breaker', '', ?, ?)
+                    """, (now, provider_id, model_id, str(until), act["reason"][:300]))
+                print(f"[circuit-breaker] {act['reason']} (trigger: {provider_id}/{model_id})",
+                      flush=True)
         else:
             conn.execute("UPDATE providers SET last_status=?, last_checked_at=? WHERE id=?", (status_code, now, provider_id))
     conn.commit()
@@ -941,12 +1064,19 @@ async def health():
     now = time.time()
     healthy = conn.execute("SELECT COUNT(DISTINCT m.provider_id || '/' || m.model_id) FROM models m JOIN providers p ON p.id=m.provider_id WHERE m.enabled=1 AND p.enabled=1 AND m.cooldown_until <= ?", (now,)).fetchone()[0]
     total = conn.execute("SELECT COUNT(DISTINCT m.provider_id || '/' || m.model_id) FROM models m JOIN providers p ON p.id=m.provider_id WHERE m.enabled=1 AND p.enabled=1").fetchone()[0]
+    breaker_row = conn.execute(
+        "SELECT value FROM settings WHERE key='auth_circuit_breaker_until'").fetchone()
     conn.close()
+    try:
+        breaker_until = float(breaker_row["value"]) if breaker_row else 0.0
+    except (TypeError, ValueError):
+        breaker_until = 0.0
     return {
         "status": "ok" if access and org_id else "degraded",
         "auth_synced": bool(access and org_id),
         "healthy_models": healthy,
         "total_models": total,
+        "auth_circuit_breaker_until": breaker_until if breaker_until > now else 0,
     }
 
 
@@ -955,13 +1085,33 @@ async def sync_auth(request: Request, x_sync_secret: Optional[str] = Header(None
     verify_sync_secret(x_sync_secret)
     body = await request.json()
     conn = db()
+    old_row = conn.execute("SELECT value FROM settings WHERE key='console_access'").fetchone()
+    old_access = old_row["value"] if old_row else ""
     for k in ("console_access", "console_org_id", "console_expires"):
         if k in body and body[k] is not None:
             conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (k, str(body[k])))
     conn.execute("INSERT OR REPLACE INTO settings (key, value) VALUES ('console_synced_at', ?)", (str(time.time()),))
+    cleared = False
+    new_access = str(body.get("console_access") or "")
+    if new_access and new_access != old_access:
+        # Fresh credential after a re-login: lift the 401 domain pause so
+        # console providers are tried again immediately instead of waiting
+        # out the breaker. Same-credential re-syncs deliberately do not.
+        conn.execute("""
+            UPDATE providers SET cooldown_until=0, last_error=''
+            WHERE (id='opencode' OR id LIKE 'console-%') AND last_status=401
+        """)
+        conn.execute("""
+            UPDATE models SET cooldown_until=0
+            WHERE (provider_id='opencode' OR provider_id LIKE 'console-%')
+              AND last_status=401
+        """)
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value) VALUES ('auth_circuit_breaker_until', '0')")
+        cleared = True
     conn.commit()
     conn.close()
-    return {"ok": True}
+    return {"ok": True, "circuit_breaker_cleared": cleared}
 
 
 @app.post("/internal/sync-catalog")
@@ -2327,6 +2477,8 @@ async def _call_upstream_chat_once(
                 est_tokens=est_tokens,
             ):
                 skip_providers.add(prov)
+                if resp.status_code == 401:
+                    _skip_failure_domain(skip_providers, candidates, prov, cand)
             errors.append(f"{prov}/{mod}: HTTP {resp.status_code}")
         except Exception as exc:
             lat = int((time.monotonic() - t0) * 1000)
@@ -2880,6 +3032,8 @@ async def chat_completions(
                     est_tokens=est_tokens,
                 ):
                     skip_providers.add(prov)
+                    if err_code == 401:
+                        _skip_failure_domain(skip_providers, candidates, prov, cand)
                 errors.append(f"{prov}/{mod}: HTTP {err_code}")
             except Exception as exc:
                 lat = int((time.monotonic() - t0) * 1000)
