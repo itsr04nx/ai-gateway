@@ -3,7 +3,7 @@ services:
     # GHCR production image, pinned to source commit (2027-01-02).
     # Rollback: restore build: . + ./app:/app mount from
     # /root/backups/ghcr-deploy-20270101T190955Z/ on micro-1 and recreate.
-    image: ghcr.io/itsr04nx/ai-gateway:bd586ad055567dd41516556a82534b767927a057
+    image: ghcr.io/itsr04nx/ai-gateway:f878b231a46f066f0d45f0d1f62d62fcdbfeca45
     container_name: ai-gateway
     restart: unless-stopped
     ports:
