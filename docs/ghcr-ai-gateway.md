@@ -58,3 +58,18 @@ Rollback: restore the backed-up compose (build: . plus ./app:/app
 mount), `docker compose up -d --no-deps ai-gateway` on micro-1,
 verify /health. Previous local image ai-gateway-ai-gateway:latest
 (8d641696...) was kept on micro-1.
+
+## Circuit-breaker deploy (2027-01-02)
+
+Pin moved to
+`ghcr.io/itsr04nx/ai-gateway:f878b231a46f066f0d45f0d1f62d62fcdbfeca45`
+(digest sha256:3d5ee05a...) for the 401 auth circuit breaker; see
+`docs/auth-circuit-breaker.md`. CI and image build succeeded on push.
+Verified after recreate: /health ok with
+`auth_circuit_breaker_until: 0`, real completions 200 on
+firm/fast, firm/coding, firm/reasoning, firm/auto, firm/vision,
+firm/agy and firm/paid (paid via freeai rescue after console-cerebras
+402), plus a firm/coding tool-call and a firm/fast stream.
+Rollback: pin back to the bd586ad image above (kept on micro-1),
+recreate, verify /health; previous compose backed up at
+`/root/backups/circuitbreaker-deploy-20270102/` on micro-1.

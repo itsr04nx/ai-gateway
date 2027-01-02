@@ -1,0 +1,12 @@
+[Unit]
+Description=Run Firm AI gateway guard every 15 minutes
+
+[Timer]
+OnBootSec=3min
+OnUnitActiveSec=15min
+AccuracySec=30s
+RandomizedDelaySec=60s
+Unit=firm-ai-gateway-guard.service
+
+[Install]
+WantedBy=timers.target

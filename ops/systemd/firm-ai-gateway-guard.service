@@ -1,0 +1,13 @@
+[Unit]
+Description=Firm AI gateway guard: synthetic firm/fast probe + cred-sync checks
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/bin/firm-ai-gateway-guard all
+# Dead-man ping: silent no-op until HC_AI_GATEWAY_PROBE exists in
+# /etc/firm-healthchecks.env (create the Healthchecks.io check first;
+# the ping URL is a secret and never lives in this repo).
+ExecStopPost=-/usr/local/bin/firm-hc-ping ai-gateway-probe
+TimeoutStartSec=240
